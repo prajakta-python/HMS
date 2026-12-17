@@ -7,6 +7,7 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 |---|---|---|
 | 1 | Repository foundation (Git, `.gitignore`, README, docs) | Done |
 | 2 | Virtual environment and dependencies | Done |
+| 3 | Create the Django project (`config/`) | Done |
 
 ---
 
@@ -92,4 +93,41 @@ Requirements are split by environment (a common production pattern):
 source backend/.venv/bin/activate
 which python                                   # .../backend/.venv/bin/python
 pip list                                       # shows Django 5.2.20, DRF 3.18.3, ...
+```
+
+---
+
+## Step 3 — Create the Django project
+
+### Goal
+Generate the Django project skeleton inside `backend/`.
+
+### What we did
+```bash
+cd backend
+django-admin startproject config .
+```
+
+- **`config`** is the name of the project package. Calling it `config` (instead of `hospital` or `backend`) makes its job obvious: it holds configuration only. Business code goes into separate apps later.
+- **The `.` at the end** means "create it in the current folder". Without it Django creates an extra nested folder (`config/config/`), which is confusing.
+
+Files Django created:
+
+| File | Purpose |
+|---|---|
+| `manage.py` | command-line tool: `runserver`, `migrate`, `createsuperuser`, ... |
+| `config/settings.py` | all project settings (split into several files in Step 4) |
+| `config/urls.py` | the root list of URLs |
+| `config/wsgi.py` | entry point for synchronous web servers (gunicorn) |
+| `config/asgi.py` | entry point for async servers (websockets, later) |
+
+### Key concepts to remember
+- `DJANGO_SETTINGS_MODULE` (set in `manage.py`, `wsgi.py`, `asgi.py`) tells Django **which settings file to load**. We use this in Step 4.
+- These files are committed **unchanged**, so `git diff` of the next commit shows exactly how a default project becomes production-ready.
+- **Do not run `migrate` yet.** Django's default migrations create the built-in `auth_user` table. This project needs a *custom* user model (email login, tenant membership), and Django only allows switching to a custom user model *before* the first migration.
+
+### How to verify
+```bash
+cd backend && source .venv/bin/activate
+python manage.py check                         # System check identified no issues
 ```
