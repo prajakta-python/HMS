@@ -6,6 +6,7 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | Step | Topic | Status |
 |---|---|---|
 | 1 | Repository foundation (Git, `.gitignore`, README, docs) | Done |
+| 2 | Virtual environment and dependencies | Done |
 
 ---
 
@@ -42,4 +43,53 @@ Files created:
 ```bash
 git status                                     # only wanted files are listed
 git check-ignore -v .claude/settings.local.json   # shows which rule ignores it
+```
+
+---
+
+## Step 2 — Virtual environment and dependencies
+
+### Goal
+Give the project its own isolated Python packages, with exact, repeatable versions.
+
+### Why
+- Without a **virtual environment**, all projects on the computer share one set of packages. If one project needs Django 5.2 and another needs Django 4.2, they break each other.
+- A venv is just a folder (`backend/.venv/`) containing a private Python and private packages. "Activating" it makes `python` and `pip` in that terminal point to this folder.
+- **Pinned versions** (`Django==5.2.20`, not just `Django`) guarantee that your laptop, a teammate's laptop and the production server all run exactly the same code. Unpinned packages can silently upgrade and break things.
+
+### What we did
+```bash
+cd backend
+python3 -m venv .venv                          # create the virtual environment
+source .venv/bin/activate                      # activate it (run this in every new terminal)
+pip install --upgrade pip
+pip install -r requirements/local.txt
+```
+
+Requirements are split by environment (a common production pattern):
+
+| File | Contains | Used where |
+|---|---|---|
+| `requirements/base.txt` | Django, DRF, django-environ, psycopg | everywhere |
+| `requirements/local.txt` | `-r base.txt` + developer tools (later) | your laptop |
+| `requirements/production.txt` | `-r base.txt` + gunicorn | server |
+
+`-r base.txt` means "first install everything from base.txt". This avoids repeating the same list.
+
+### Package choices
+- **Django 5.2 (LTS)** — LTS = Long-Term Support: security fixes until April 2028. Production systems prefer LTS over the newest release.
+- **Django REST Framework** — adds serializers, API views, authentication and permissions for building JSON APIs.
+- **django-environ** — reads settings (passwords, debug flag) from environment variables instead of hardcoding them in code.
+- **psycopg 3** — the driver that lets Python talk to PostgreSQL. `[binary]` installs a precompiled version, so no C compiler is needed.
+- **gunicorn** (production only) — a real web server. `manage.py runserver` is for development only: it is single-process and not built for security or load.
+
+### Key concepts to remember
+- `.venv/` is in `.gitignore`. Never commit it — anyone can rebuild it from the requirements files.
+- If `which python` does not point inside `backend/.venv/`, the venv is not active.
+
+### How to verify
+```bash
+source backend/.venv/bin/activate
+which python                                   # .../backend/.venv/bin/python
+pip list                                       # shows Django 5.2.20, DRF 3.18.3, ...
 ```
