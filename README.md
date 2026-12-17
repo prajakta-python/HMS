@@ -15,7 +15,11 @@ A multi-tenant healthcare SaaS application for hospitals. Each hospital (tenant)
 
 ```text
 backend/              Django project (API)
-  config/settings/      base.py, local.py, production.py
+  apps/                 our Django apps (business code)
+    core/                 shared code: health check, base utilities
+  config/               project configuration
+    settings/             base.py, local.py, production.py
+    urls.py               root URLs (/admin/, /api/v1/, /api/docs/)
   requirements/         base.txt, local.txt, production.txt
   .env.example          template for backend/.env (secrets, database)
 docs/                 Requirements and design documents
@@ -56,6 +60,39 @@ python manage.py check --database default
 
 Do not run `migrate` yet: the custom user model must be created before the first migration.
 
+## Run the API
+
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py runserver 127.0.0.1:8010
+```
+
+Port 8010 is used because 8000 is taken by another project on the development laptop. Any free port works.
+
+## API endpoints
+
+All endpoints start with `/api/v1/`.
+
+| Method | URL | Auth | Description |
+|---|---|---|---|
+| GET | `/api/v1/health/` | public | API and database status. `200` = healthy, `503` = database unavailable |
+
+## API documentation (Swagger)
+
+With the server running locally:
+
+- **Swagger UI:** http://127.0.0.1:8010/api/docs/ (interactive, with "Try it out")
+- **OpenAPI schema:** http://127.0.0.1:8010/api/schema/ (can be imported into Postman)
+
+The documentation is generated from the code by drf-spectacular. It is available only when `DEBUG` is on (local development); in production these URLs return 404.
+
+Validate the schema:
+
+```bash
+cd backend && python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yaml
+```
+
 ## Everyday commands
 
 | Task | Command (from project root) |
@@ -65,3 +102,4 @@ Do not run `migrate` yet: the custom user model must be created before the first
 | Database logs | `docker compose logs postgres` |
 | SQL console | `docker compose exec postgres psql -U hms_user -d hms_db` |
 | Activate Python environment | `source backend/.venv/bin/activate` |
+| Run the API | `cd backend && python manage.py runserver 127.0.0.1:8010` |
