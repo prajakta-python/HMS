@@ -1,0 +1,26 @@
+# Local development services. Start: docker compose up -d   Stop: docker compose down
+name: hms
+
+services:
+  postgres:
+    image: postgres:17
+    # Passes POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD to the container.
+    # On first start, the image creates that database and user automatically.
+    env_file: backend/.env
+    ports:
+      # host:container. 127.0.0.1 = reachable only from this laptop, not the network.
+      # 5435 on the host because 5432-5434 are used by other projects.
+      - "127.0.0.1:5435:5432"
+    volumes:
+      # Named volume: data survives container restarts and `docker compose down`.
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Docker runs this every 5s to know when the database is ready to accept connections.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

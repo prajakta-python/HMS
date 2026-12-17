@@ -9,8 +9,8 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 2 | Virtual environment and dependencies | Done |
 | 3 | Create the Django project (`config/`) | Done |
 | 4 | Split settings and environment variables | Done |
-| 5 | PostgreSQL in Docker | Next |
-| 6 | Django REST Framework and health-check API | Planned |
+| 5 | PostgreSQL in Docker | Done |
+| 6 | Django REST Framework and health-check API | Next |
 
 ---
 
@@ -177,6 +177,7 @@ Any environment can override this, for example: `python manage.py check --settin
 - `DEBUG = False` unless `local.py` turns it on. If someone forgets a setting, the result is *safe*, not dangerous.
 - `SECRET_KEY = env('DJANGO_SECRET_KEY')` has no default. If it is missing, Django refuses to start with a clear error instead of running with a weak key.
 - `DATABASES = {'default': env.db('DATABASE_URL')}` turns one URL into Django's database settings.
+  > **Changed in Step 5:** replaced by separate `POSTGRES_*` variables, so Docker and Django share one set of values. See Step 5.
 
 **5. Production security settings** (`production.py`):
 
@@ -211,3 +212,102 @@ Expected result for check 2: one warning, `security.W021` (HSTS preload). This i
 mv .env .env.bak && python manage.py check; mv .env.bak .env
 # -> ImproperlyConfigured: Set the DJANGO_SECRET_KEY environment variable
 ```
+
+---
+
+## Step 5 — PostgreSQL in Docker
+
+### Goal
+Run a PostgreSQL database for this project and connect Django to it.
+
+### Why Docker instead of installing PostgreSQL directly
+- **Same version everywhere.** The container runs PostgreSQL 17 on every laptop and on the server, so "works on my machine" problems disappear.
+- **Isolation.** This laptop already runs three other PostgreSQL databases for other projects (ports 5432–5434). A container gives this project its own separate database without touching them.
+- **Easy reset.** The whole database can be removed and recreated with two commands.
+
+**Docker basics:**
+- An **image** is a ready-made package (here `postgres:17`, downloaded from Docker Hub).
+- A **container** is a running copy of an image, isolated from the rest of the system.
+- A **volume** is storage managed by Docker that survives when the container is stopped or removed.
+- **Docker Compose** describes services in one file (`docker-compose.yml`) and starts them with one command.
+
+### Design decision: one set of database variables
+The PostgreSQL image needs **separate** variables (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) to create the database. Step 4 stored the same information in one `DATABASE_URL` string. Keeping both would mean writing the password twice, and the two copies could drift apart.
+
+So `DATABASE_URL` was replaced with separate variables in `backend/.env`, and **both Docker and Django read the same ones**:
+
+```text
+backend/.env
+  POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD  ──►  Docker creates the database with these
+  POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
+  POSTGRES_HOST, POSTGRES_PORT                   ──►  Django connects with these (base.py)
+```
+
+Lesson: design changes as we learn more. Changing it now, before any feature depends on it, is cheap.
+
+### What we did
+**1. `docker-compose.yml`** (project root) defines one service, `postgres`:
+
+| Line | Meaning |
+|---|---|
+| `name: hms` | prefix for container and volume names (`hms-postgres-1`), so they do not clash with other projects |
+| `image: postgres:17` | official PostgreSQL 17 image. 17 matches the `psql` client on this laptop and is widely supported by AWS RDS |
+| `env_file: backend/.env` | passes the `POSTGRES_*` values into the container. On first start, the image creates that database and user |
+| `"127.0.0.1:5435:5432"` | `host:container` ports. PostgreSQL listens on 5432 *inside* the container; we reach it on **5435** on the laptop. `127.0.0.1` means only this laptop can connect, not other machines on the network |
+| `postgres_data:/var/lib/postgresql/data` | named volume, so data survives restarts |
+| `healthcheck` with `pg_isready` | Docker checks every 5 seconds whether the database accepts connections; status becomes `healthy` |
+| `restart: unless-stopped` | restarts automatically (e.g. after a reboot) unless you stopped it yourself |
+
+`$${POSTGRES_USER}` uses a double `$$` so Compose does not replace the variable itself; it is passed through and expanded *inside* the container.
+
+**2. `config/settings/base.py`** now builds `DATABASES` from the `POSTGRES_*` variables:
+```python
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': env('POSTGRES_DB'),
+        'USER': env('POSTGRES_USER'),
+        'PASSWORD': env('POSTGRES_PASSWORD'),
+        'HOST': env('POSTGRES_HOST'),
+        'PORT': env('POSTGRES_PORT'),
+    }
+}
+```
+
+**3. `.env` and `.env.example`** were updated with the new variables. The existing secret key and database password were kept.
+
+**4. Started the database:**
+```bash
+docker compose up -d        # -d = "detached": runs in the background
+```
+
+### Key concepts to remember
+- **`POSTGRES_HOST=localhost` and port `5435`** are correct because Django runs on the laptop, outside Docker. When Django itself runs in Docker later (SRS phase 15: Docker, AWS and CI/CD), the host becomes the service name `postgres` and the port 5432.
+- **The image creates the database only on the very first start** (when the volume is empty). Changing `POSTGRES_PASSWORD` in `.env` later does *not* change the existing database password. To start fresh: `docker compose down -v` (`-v` deletes the volume and **all data**), then `docker compose up -d`.
+- **Still no `migrate`.** The database is empty on purpose: the Custom User model must exist before the first migration.
+
+### Everyday commands
+```bash
+docker compose up -d          # start the database
+docker compose ps             # status (should say "healthy")
+docker compose logs postgres  # database logs, useful when something fails
+docker compose stop           # stop it (data is kept)
+docker compose down           # remove the container (data is kept in the volume)
+docker compose down -v        # remove container AND data - careful!
+```
+
+Open a SQL console inside the container:
+```bash
+docker compose exec postgres psql -U hms_user -d hms_db
+```
+
+### How to verify
+```bash
+docker compose ps
+# hms-postgres-1   postgres:17   Up ... (healthy)   127.0.0.1:5435->5432/tcp
+
+cd backend && source .venv/bin/activate
+python manage.py check --database default     # also tests the database connection
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('connected')"
+```
+Result when this step was done: Django connected as `hms_user` to `hms_db` on PostgreSQL 17.12, with no tables yet.
