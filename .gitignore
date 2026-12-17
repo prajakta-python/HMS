@@ -1,0 +1,29 @@
+# Secrets - never commit these
+.env
+.env.*
+!.env.example
+
+# Python virtual environment
+.venv/
+venv/
+
+# Python cache files (created automatically when Python runs)
+__pycache__/
+*.pyc
+
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Django local files
+media/
+staticfiles/
+*.log
+
+# Editor, OS and personal tool settings
+.vscode/
+.idea/
+.DS_Store
+.claude/settings.local.json
