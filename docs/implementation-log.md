@@ -8,6 +8,9 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 1 | Repository foundation (Git, `.gitignore`, README, docs) | Done |
 | 2 | Virtual environment and dependencies | Done |
 | 3 | Create the Django project (`config/`) | Done |
+| 4 | Split settings and environment variables | Done |
+| 5 | PostgreSQL in Docker | Next |
+| 6 | Django REST Framework and health-check API | Planned |
 
 ---
 
@@ -130,4 +133,81 @@ Files Django created:
 ```bash
 cd backend && source .venv/bin/activate
 python manage.py check                         # System check identified no issues
+```
+
+---
+
+## Step 4 — Split settings and environment variables
+
+### Goal
+Make the default Django settings safe for production: no secrets in code, and different settings for the laptop and the server.
+
+### The problem with the default `settings.py`
+1. `SECRET_KEY` was written **directly in the code**. This key signs sessions, password-reset links and cookies. Anyone who has it can forge them.
+2. `DEBUG = True` was fixed. In production, debug error pages show your code, settings and SQL to anyone.
+3. **One file cannot serve two environments.** The laptop needs debug on; the server needs debug off plus HTTPS rules.
+
+### What we did
+
+**1. Turned `settings.py` into a package (folder):**
+```text
+config/settings/
+├── __init__.py      # empty; makes the folder a Python package
+├── base.py          # shared by every environment (was settings.py, moved with `git mv`)
+├── local.py         # your laptop: DEBUG on, localhost only
+└── production.py    # server: DEBUG off, HTTPS and security headers
+```
+`local.py` and `production.py` start with `from .base import *` (import everything from base.py), then override only what differs.
+
+**2. Chose the settings file per entry point** through `DJANGO_SETTINGS_MODULE`:
+
+| File | Used by | Settings |
+|---|---|---|
+| `manage.py` | you, on the laptop | `config.settings.local` |
+| `config/wsgi.py`, `config/asgi.py` | gunicorn on the server | `config.settings.production` |
+
+Any environment can override this, for example: `python manage.py check --settings=config.settings.production`.
+
+**3. Moved secrets into environment variables** with `django-environ`:
+- `backend/.env` holds the real values (random secret key, database password). **Ignored by Git**, file permission `600` (only your user can read it).
+- `backend/.env.example` is committed. It lists the required variables with fake values. A new developer runs `cp .env.example .env` and fills it in.
+- `base.py` reads `.env` only if it exists. On a server, real environment variables are used and `.env` is not needed.
+
+**4. Secure defaults in `base.py`:**
+- `DEBUG = False` unless `local.py` turns it on. If someone forgets a setting, the result is *safe*, not dangerous.
+- `SECRET_KEY = env('DJANGO_SECRET_KEY')` has no default. If it is missing, Django refuses to start with a clear error instead of running with a weak key.
+- `DATABASES = {'default': env.db('DATABASE_URL')}` turns one URL into Django's database settings.
+
+**5. Production security settings** (`production.py`):
+
+| Setting | What it does |
+|---|---|
+| `ALLOWED_HOSTS` from env | rejects requests for unknown domains (protects against Host-header attacks) |
+| `SECURE_PROXY_SSL_HEADER` | on AWS, the load balancer handles HTTPS; this tells Django the original request was HTTPS |
+| `SECURE_SSL_REDIRECT` | redirects HTTP to HTTPS |
+| `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | cookies are sent only over HTTPS |
+| `SECURE_HSTS_SECONDS` | browsers remember to use HTTPS only. Starts at 60 seconds; raise to 1 year after HTTPS is confirmed |
+
+### Key concepts to remember
+- **12-factor config:** code is the same everywhere; only environment variables change between laptop, staging and production.
+- **The old key in Git history:** the default `SECRET_KEY` from Step 3 is still visible in that commit. It is harmless because it is no longer used anywhere: `.env` has a newly generated key. This is exactly why secrets must never be committed — deleting them later does not remove them from history.
+- **`STATIC_ROOT`** (`backend/staticfiles/`) is where `collectstatic` copies CSS/JS for the production server. It is in `.gitignore`.
+- **The database is not running yet.** `.env` already points to PostgreSQL on port 5435, which we start in Step 5. `manage.py check` does not need a database connection, so it passes now.
+
+### How to verify
+```bash
+cd backend && source .venv/bin/activate
+
+# 1. Local settings load without problems
+python manage.py check
+
+# 2. Production security check (Django's own deployment checklist)
+DJANGO_ALLOWED_HOSTS=api.example.com python manage.py check --deploy --settings=config.settings.production
+```
+Expected result for check 2: one warning, `security.W021` (HSTS preload). This is deliberate: preloading permanently adds the domain to browsers' HTTPS-only list, so we enable it only when the real domain is live.
+
+```bash
+# 3. Without a secret key, Django refuses to start (temporarily rename .env to test)
+mv .env .env.bak && python manage.py check; mv .env.bak .env
+# -> ImproperlyConfigured: Set the DJANGO_SECRET_KEY environment variable
 ```
