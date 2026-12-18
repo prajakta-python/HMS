@@ -13,6 +13,13 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 6 | Django REST Framework, health-check API and Swagger docs | Done |
 | 7 | Code quality tools and test setup (ruff, pre-commit, pytest) | Next |
 
+### Current state and open items
+*Updated at the end of every session, so the next session knows where to continue.*
+
+- **Branches:** Steps 1–5 are on `main`. Step 6 (and `CLAUDE.md`) is on `feature/step-6-drf-health-check`, **not merged into `main` yet**. Before Step 7 starts, ask the developer whether to merge Step 6 into `main` first.
+- **Open decision:** pushing from the VS Code terminal fails with `403 ... denied to omkarmorettpl`, because VS Code supplies another GitHub account. Workaround: `GIT_ASKPASS= git push`. A permanent fix (repo-local credential helper, `cache` recommended) is proposed and waiting for the developer's decision.
+- **Still pending by design:** no `migrate` has been run; it waits for the custom User model.
+
 ---
 
 ## Step 1 — Repository foundation

@@ -89,11 +89,32 @@ Act as both a technical guide and a coding assistant. Keep the implementation si
 
 ---
 
+## Session workflow: one feature = one session = one branch
+
+The developer starts **every feature in a new Claude Code session**. A new session has no memory of earlier conversations, so the project files are the only source of context. Never ask the developer to re-explain the project or these instructions.
+
+### At the start of every session (before writing any code)
+1. **Read the whole project, A to Z**, to rebuild context:
+   - All Markdown files: `CLAUDE.md`, `README.md`, `docs/implementation-log.md` (read fully — it is the build history), `docs/research/chatgpt-research-hms.md`.
+   - The SRS PDF `docs/srs/Hospital_Patient_Management_System_SRS_v2.1.pdf` (extract its text, e.g. `pdftotext`).
+   - Every source and config file: everything under `backend/` (`config/`, `apps/`, `requirements/`, `manage.py`, `.env.example`), `docker-compose.yml`, `.gitignore`.
+   - **Skip:** `.git/`, `backend/.venv/`, `__pycache__/`, and `backend/.env` (it holds real secrets; use `.env.example` to see which variables exist).
+2. **Check the Git state:** current branch, `git status`, `git log --oneline -10`, and which branches exist / are merged into `main`.
+3. **Check the environment:** `docker compose ps` (database healthy?) and whether a server already runs on port 8010.
+4. **Find the next step** in the status table at the top of `docs/implementation-log.md`.
+5. Give the developer a **short summary**: where the project stands, the current branch, the next step, and anything unfinished. Then explain the plan for the feature (section 4 above) before writing code.
+
+### At the end of every session
+Leave the project so that the next session can continue without any explanation:
+- Update `docs/implementation-log.md` and `README.md` (see "Documentation rule").
+- Mark the finished step as Done and the next step as **Next** in the status table.
+- Record any **open decisions or unfinished work** in the log, so they are not lost between sessions.
+
 ## Project context
 
 - **Requirements (source of truth):** `docs/srs/Hospital_Patient_Management_System_SRS_v2.1.pdf`
 - **Initial research:** `docs/research/chatgpt-research-hms.md`
-- **Build history (read this first in a new session):** `docs/implementation-log.md` — every completed step with what, why and how to verify. The status table at the top shows the next step.
+- **Build history:** `docs/implementation-log.md` — every completed step with what, why and how to verify. The status table at the top shows the next step.
 - **Stack:** Django 5.2 LTS, Django REST Framework, PostgreSQL 17 (Docker), drf-spectacular (Swagger), django-environ. Later: JWT, Redis, Celery. Backend-first; the frontend is minimal.
 - **Multi-tenancy:** two initial tenants (one USA hospital, one India hospital); the design must support more. Tenant isolation is built in from the start, before patient modules.
 - **Code layout:** settings in `backend/config/settings/` (`base.py`, `local.py`, `production.py`); our apps in `backend/apps/`; secrets in `backend/.env` (never committed, template in `backend/.env.example`).
@@ -106,12 +127,20 @@ Act as both a technical guide and a coding assistant. Keep the implementation si
 
 ## Git workflow
 
-- Each step is done on its **own feature branch** (for example `feature/step-6-drf-health-check`), created from an up-to-date `main`.
+- **Every feature gets its own branch.** Never build a feature directly on `main`.
+  - Name: `feature/step-<number>-<short-name>`, for example `feature/step-6-drf-health-check`, `feature/step-7-code-quality`.
+  - Create it from an up-to-date `main`: `git switch main`, `git pull` (the repo is public, so pulling needs no login), then `git switch -c feature/step-<n>-<name>`.
+  - If the **previous feature branch is not merged into `main` yet**, do not guess: ask the developer whether to merge it first or to branch from the previous feature branch.
+  - Before switching branches, `git status` must be clean. If there are uncommitted changes, ask the developer what to do with them.
+- `main` holds only finished, reviewed work. Feature branches are merged into `main` by the developer (pull request on GitHub, or locally when asked).
 - **Do not commit or push until the developer explicitly says so.**
 - Pushing is done by the developer, not by Claude: the GitHub logins saved on this machine belong to other accounts. Push from the terminal with `GIT_ASKPASS= git push ...` (username `prajakta-python`, token as the password).
 
 ## Documentation rule
 
 At the end of every step, update:
-- `docs/implementation-log.md` — a new section with goal, why, what we did, key concepts and how to verify, plus the status table at the top.
+- `docs/implementation-log.md` — a new section with goal, why, what we did, key concepts and how to verify, plus the status table at the top (finished step = Done, next step = Next) and the branch the step was built on.
 - `README.md` — setup, commands, endpoints and structure, whenever they change.
+- `CLAUDE.md` — only when a project-wide rule or fact changes (new port, new tool, new workflow rule).
+
+These files are the hand-over between sessions: if it is not written there, the next session will not know it.
