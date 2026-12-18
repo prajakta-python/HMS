@@ -103,3 +103,52 @@ cd backend && python manage.py spectacular --validate --fail-on-warn --file /tmp
 | SQL console | `docker compose exec postgres psql -U hms_user -d hms_db` |
 | Activate Python environment | `source backend/.venv/bin/activate` |
 | Run the API | `cd backend && python manage.py runserver 127.0.0.1:8010` |
+
+## Git workflow and pushing to GitHub
+
+Every feature is built on its own branch (`feature/step-<number>-<short-name>`) and merged into `main` when finished.
+
+### Push your commits
+
+```bash
+cd ~/Desktop/Hospital-management-system
+git status                                   # must say "nothing to commit"
+git branch --show-current                    # which branch you are pushing
+
+# First push of a NEW branch (-u links it to GitHub, so later a plain "git push" works)
+GIT_ASKPASS= git push -u origin <branch-name>
+
+# Later pushes on the same branch
+GIT_ASKPASS= git push
+```
+
+When Git asks:
+- **Username:** `prajakta-python`
+- **Password:** your GitHub **personal access token** (starts with `github_pat_`), not your GitHub password. Nothing is shown while you paste it; that is normal.
+
+### Why `GIT_ASKPASS=` is needed
+
+VS Code's terminal sets the variable `GIT_ASKPASS`, so Git asks VS Code for a login, and VS Code answers with the GitHub account signed in to the editor (a different account). GitHub then refuses the push:
+
+```text
+remote: Permission to prajakta-python/HMS.git denied to omkarmorettpl.
+fatal: ... The requested URL returned error: 403
+```
+
+`GIT_ASKPASS=` (nothing after `=`) switches that helper off for one command, so Git asks you for the username and token instead.
+
+### Check that the push worked
+
+```bash
+git status -sb       # "## <branch>...origin/<branch>" with no [ahead N] = everything is on GitHub
+```
+
+### Common push errors
+
+| Error | Cause | Fix |
+|---|---|---|
+| `403 ... denied to omkarmorettpl` | `GIT_ASKPASS=` was forgotten | run the push again with `GIT_ASKPASS=` in front |
+| `Authentication failed` | wrong username, or the GitHub password was used instead of the token | username `prajakta-python`, password = token |
+| `403` with the right account | the token expired or lacks permission | create a new fine-grained token: repository **HMS**, **Contents: Read and write** |
+| `has no upstream branch` | first push of a new branch | use `git push -u origin <branch-name>` |
+| `rejected ... fetch first` | GitHub has commits you do not have locally | `git pull`, then push again |
