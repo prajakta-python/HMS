@@ -148,7 +148,11 @@ git status -sb       # "## <branch>...origin/<branch>" with no [ahead N] = every
 | Error | Cause | Fix |
 |---|---|---|
 | `403 ... denied to omkarmorettpl` | `GIT_ASKPASS=` was forgotten | run the push again with `GIT_ASKPASS=` in front |
+| `GIT_ASKPASS: command not found` | spaces around `=` (`GIT_ASKPASS = git push`): bash treats `GIT_ASKPASS` as a program name | no space before `=`: `GIT_ASKPASS= git push` |
+| `No anonymous write access` + `Authentication failed` | the **username was left empty** (the password prompt shows `https://github.com` instead of `https://prajakta-python@github.com`) | type `prajakta-python` at the username prompt |
 | `Authentication failed` | wrong username, or the GitHub password was used instead of the token | username `prajakta-python`, password = token |
 | `403` with the right account | the token expired or lacks permission | create a new fine-grained token: repository **HMS**, **Contents: Read and write** |
 | `has no upstream branch` | first push of a new branch | use `git push -u origin <branch-name>` |
 | `rejected ... fetch first` | GitHub has commits you do not have locally | `git pull`, then push again |
+
+**Never paste the token into a chat, a project file or a screenshot.** If that happens, delete the token on GitHub (Settings → Developer settings → Personal access tokens) and create a new one.

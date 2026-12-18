@@ -16,9 +16,13 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 ### Current state and open items
 *Updated at the end of every session, so the next session knows where to continue.*
 
-- **Branches:** Steps 1–5 are on `main`. Step 6 (and `CLAUDE.md`) is on `feature/step-6-drf-health-check`, **not merged into `main` yet**. Before Step 7 starts, ask the developer whether to merge Step 6 into `main` first.
+- **Branches:** Steps 1–6 are on `main` (Step 6 merged through pull request #1). Step 7 is in progress on `feature/step-7-code-quality`.
+- **Decided for Step 7:** code is formatted with ruff's default **double quotes** (the existing single-quote code is reformatted once, in its own commit).
 - **Open decision:** pushing from the VS Code terminal fails with `403 ... denied to omkarmorettpl`, because VS Code supplies another GitHub account. Workaround: `GIT_ASKPASS= git push`. A permanent fix (repo-local credential helper, `cache` recommended) is proposed and waiting for the developer's decision.
 - **Still pending by design:** no `migrate` has been run; it waits for the custom User model.
+
+### How to push to GitHub
+The developer pushes, not Claude (the GitHub logins saved on this machine belong to other accounts). Commands, the reason for the `GIT_ASKPASS=` prefix and common errors: [README → Git workflow and pushing to GitHub](../README.md#git-workflow-and-pushing-to-github).
 
 ---
 

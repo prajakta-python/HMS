@@ -1,2 +1,5 @@
-# Local development = base packages + developer tools (added in later steps)
+# Local development = base packages + developer tools
 -r base.txt
+
+# --- Code quality ---
+ruff==0.17.8                   # linter (finds mistakes) and formatter (one code style)
