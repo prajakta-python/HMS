@@ -3,3 +3,7 @@
 
 # --- Code quality ---
 ruff==0.17.8                   # linter (finds mistakes) and formatter (one code style)
+
+# --- Testing ---
+pytest==9.2.0                  # test runner: finds and runs tests, clear error reports
+pytest-django==4.14.0          # pytest plugin: loads Django settings, creates the test database

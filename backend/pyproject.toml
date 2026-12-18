@@ -1,4 +1,4 @@
-# Settings for the developer tools (ruff now, pytest later).
+# Settings for the developer tools (ruff and pytest).
 # Tools look for this file in the folder they run from, so run them from backend/.
 
 [tool.ruff]
@@ -15,3 +15,9 @@ extend-exclude = ["**/migrations/*"]
 select = ["E", "W", "F", "I", "B", "UP", "DJ"]
 
 # The formatter (ruff format) uses its defaults: double quotes, 4-space indentation.
+
+[tool.pytest.ini_options]
+# pytest-django loads these settings before running any test.
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+# File names that contain tests. "tests.py" is the file Django's startapp creates.
+python_files = ["tests.py", "test_*.py"]
