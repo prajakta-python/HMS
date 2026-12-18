@@ -15,7 +15,11 @@ A multi-tenant healthcare SaaS application for hospitals. Each hospital (tenant)
 
 ```text
 backend/              Django project (API)
-  config/settings/      base.py, local.py, production.py
+  apps/                 our Django apps (business code)
+    core/                 shared code: health check, base utilities
+  config/               project configuration
+    settings/             base.py, local.py, production.py
+    urls.py               root URLs (/admin/, /api/v1/, /api/docs/)
   requirements/         base.txt, local.txt, production.txt
   .env.example          template for backend/.env (secrets, database)
 docs/                 Requirements and design documents
@@ -56,6 +60,39 @@ python manage.py check --database default
 
 Do not run `migrate` yet: the custom user model must be created before the first migration.
 
+## Run the API
+
+```bash
+cd backend
+source .venv/bin/activate
+python manage.py runserver 127.0.0.1:8010
+```
+
+Port 8010 is used because 8000 is taken by another project on the development laptop. Any free port works.
+
+## API endpoints
+
+All endpoints start with `/api/v1/`.
+
+| Method | URL | Auth | Description |
+|---|---|---|---|
+| GET | `/api/v1/health/` | public | API and database status. `200` = healthy, `503` = database unavailable |
+
+## API documentation (Swagger)
+
+With the server running locally:
+
+- **Swagger UI:** http://127.0.0.1:8010/api/docs/ (interactive, with "Try it out")
+- **OpenAPI schema:** http://127.0.0.1:8010/api/schema/ (can be imported into Postman)
+
+The documentation is generated from the code by drf-spectacular. It is available only when `DEBUG` is on (local development); in production these URLs return 404.
+
+Validate the schema:
+
+```bash
+cd backend && python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yaml
+```
+
 ## Everyday commands
 
 | Task | Command (from project root) |
@@ -65,3 +102,53 @@ Do not run `migrate` yet: the custom user model must be created before the first
 | Database logs | `docker compose logs postgres` |
 | SQL console | `docker compose exec postgres psql -U hms_user -d hms_db` |
 | Activate Python environment | `source backend/.venv/bin/activate` |
+| Run the API | `cd backend && python manage.py runserver 127.0.0.1:8010` |
+
+## Git workflow and pushing to GitHub
+
+Every feature is built on its own branch (`feature/step-<number>-<short-name>`) and merged into `main` when finished.
+
+### Push your commits
+
+```bash
+cd ~/Desktop/Hospital-management-system
+git status                                   # must say "nothing to commit"
+git branch --show-current                    # which branch you are pushing
+
+# First push of a NEW branch (-u links it to GitHub, so later a plain "git push" works)
+GIT_ASKPASS= git push -u origin <branch-name>
+
+# Later pushes on the same branch
+GIT_ASKPASS= git push
+```
+
+When Git asks:
+- **Username:** `prajakta-python`
+- **Password:** your GitHub **personal access token** (starts with `github_pat_`), not your GitHub password. Nothing is shown while you paste it; that is normal.
+
+### Why `GIT_ASKPASS=` is needed
+
+VS Code's terminal sets the variable `GIT_ASKPASS`, so Git asks VS Code for a login, and VS Code answers with the GitHub account signed in to the editor (a different account). GitHub then refuses the push:
+
+```text
+remote: Permission to prajakta-python/HMS.git denied to omkarmorettpl.
+fatal: ... The requested URL returned error: 403
+```
+
+`GIT_ASKPASS=` (nothing after `=`) switches that helper off for one command, so Git asks you for the username and token instead.
+
+### Check that the push worked
+
+```bash
+git status -sb       # "## <branch>...origin/<branch>" with no [ahead N] = everything is on GitHub
+```
+
+### Common push errors
+
+| Error | Cause | Fix |
+|---|---|---|
+| `403 ... denied to omkarmorettpl` | `GIT_ASKPASS=` was forgotten | run the push again with `GIT_ASKPASS=` in front |
+| `Authentication failed` | wrong username, or the GitHub password was used instead of the token | username `prajakta-python`, password = token |
+| `403` with the right account | the token expired or lacks permission | create a new fine-grained token: repository **HMS**, **Contents: Read and write** |
+| `has no upstream branch` | first push of a new branch | use `git push -u origin <branch-name>` |
+| `rejected ... fetch first` | GitHub has commits you do not have locally | `git pull`, then push again |

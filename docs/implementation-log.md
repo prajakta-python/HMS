@@ -10,7 +10,15 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 3 | Create the Django project (`config/`) | Done |
 | 4 | Split settings and environment variables | Done |
 | 5 | PostgreSQL in Docker | Done |
-| 6 | Django REST Framework and health-check API | Next |
+| 6 | Django REST Framework, health-check API and Swagger docs | Done |
+| 7 | Code quality tools and test setup (ruff, pre-commit, pytest) | Next |
+
+### Current state and open items
+*Updated at the end of every session, so the next session knows where to continue.*
+
+- **Branches:** Steps 1–5 are on `main`. Step 6 (and `CLAUDE.md`) is on `feature/step-6-drf-health-check`, **not merged into `main` yet**. Before Step 7 starts, ask the developer whether to merge Step 6 into `main` first.
+- **Open decision:** pushing from the VS Code terminal fails with `403 ... denied to omkarmorettpl`, because VS Code supplies another GitHub account. Workaround: `GIT_ASKPASS= git push`. A permanent fix (repo-local credential helper, `cache` recommended) is proposed and waiting for the developer's decision.
+- **Still pending by design:** no `migrate` has been run; it waits for the custom User model.
 
 ---
 
@@ -311,3 +319,176 @@ python manage.py check --database default     # also tests the database connecti
 python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('connected')"
 ```
 Result when this step was done: Django connected as `hms_user` to `hms_db` on PostgreSQL 17.12, with no tables yet.
+
+---
+
+## Step 6 — Django REST Framework, health-check API and Swagger docs
+
+### Goal
+Install Django REST Framework (DRF), create the first app, build the first API endpoint (`GET /api/v1/health/`), and document the API with Swagger.
+
+### Why a health check first
+- **It is a real production requirement.** An AWS load balancer calls a health URL every few seconds. If it gets an error, it stops sending users to that server.
+- **It proves the whole chain works:** request → URL routing → view → database → JSON response. Every later API follows the same path.
+- **It is small enough to understand completely** before we build bigger features.
+
+### Branch workflow
+This step was built on a separate Git branch, `feature/step-6-drf-health-check`, instead of directly on `main`.
+- `main` always holds finished, working code.
+- A **feature branch** is a separate line of work. If something goes wrong, `main` is untouched.
+- When the work is reviewed, the branch is merged into `main` (on GitHub this is done with a pull request).
+
+### What we did
+
+**1. Created an `apps/` package and the first app, `core`:**
+```bash
+cd backend
+mkdir -p apps/core
+touch apps/__init__.py                       # makes apps/ a Python package
+python manage.py startapp core apps/core
+```
+In `apps/core/apps.py`, `name` was changed from `'core'` to `'apps.core'`: an app's `name` must be its full Python import path.
+
+Why an `apps/` folder: the project will have many apps (accounts, tenants, patients, appointments, ...). Keeping them in one folder separates *business code* (`apps/`) from *configuration* (`config/`).
+
+The `core` app holds code shared by the whole project: today the health check, later shared base models and utilities.
+
+**2. Registered the apps in `config/settings/base.py`**, split into three groups:
+```python
+DJANGO_APPS = [...]                  # built into Django
+THIRD_PARTY_APPS = ['rest_framework']  # installed with pip
+LOCAL_APPS = ['apps.core']           # our own code
+INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
+```
+This is only for readability: anyone can see at a glance what comes from where.
+
+**3. Secure-by-default DRF settings** (`REST_FRAMEWORK` in `base.py`):
+```python
+'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated']
+```
+Every API requires a logged-in user **unless a view explicitly opts out**. If a developer forgets to add permissions to a new endpoint, the result is "locked", not "open to everyone". For a hospital system with patient data, this default matters.
+
+**4. The view** (`apps/core/views.py`):
+```python
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def health_check(request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+    except DatabaseError:
+        return Response({'status': 'error', 'database': 'unavailable'}, status=503)
+    return Response({'status': 'ok', 'database': 'ok'})
+```
+- **Decorators** (`@...` lines) wrap a function to add behavior without changing its code.
+  - `@api_view(['GET'])` turns a plain function into a DRF view. Only GET is allowed; other methods automatically get `405 Method Not Allowed`. It also lets the view return `Response` objects that DRF converts to JSON.
+  - `@permission_classes([AllowAny])` overrides the secure default for this one view, because load balancers call it without logging in.
+- **`SELECT 1`** is the smallest possible query. It does not read any table; it only proves the database answers.
+- **`except DatabaseError`** catches only database problems. Catching every `Exception` would hide real bugs.
+- **HTTP 503 (Service Unavailable)** is the standard signal for "this server cannot handle requests right now".
+
+**5. URLs:**
+
+| File | Line | Result |
+|---|---|---|
+| `config/urls.py` | `path('api/v1/', include('apps.core.urls'))` | every URL of the core app starts with `/api/v1/` |
+| `apps/core/urls.py` | `path('health/', views.health_check, name='health-check')` | full URL: `/api/v1/health/` |
+
+- `include()` lets each app own its URLs; `config/urls.py` only decides the prefix.
+- **`/api/v1/` (versioning):** the Electron app depends on the exact shape of the responses. If we ever need breaking changes, we add `/api/v2/` and v1 clients keep working.
+- `app_name = 'core'` plus `name='health-check'` allows code and tests to refer to the URL as `reverse('core:health-check')` instead of hardcoding the path.
+
+### Request flow
+```text
+GET /api/v1/health/
+  → config/urls.py      matches "api/v1/", hands the rest to apps/core/urls.py
+  → apps/core/urls.py   matches "health/", calls views.health_check
+  → health_check()      runs SELECT 1 on PostgreSQL
+  → Response            {"status": "ok", "database": "ok"} as JSON, HTTP 200
+```
+
+### Key concepts to remember
+- **Status codes are part of the API.** Clients and load balancers read the code first, the body second: 200 OK, 405 wrong method, 503 temporarily unavailable.
+- **Run the development server on port 8010** on this laptop (port 8000 is used by another project).
+- **Still no `migrate`.** `runserver` prints a warning about unapplied migrations. That is expected until the Custom User model exists.
+
+### How to verify
+```bash
+cd backend && source .venv/bin/activate
+python manage.py runserver 127.0.0.1:8010
+```
+Open http://127.0.0.1:8010/api/v1/health/ in a browser (DRF shows a readable "browsable API" page), or use Postman.
+
+Results when this step was done:
+
+| Test | Expected result |
+|---|---|
+| `GET /api/v1/health/` | `200` `{"status": "ok", "database": "ok"}` |
+| `POST /api/v1/health/` | `405` `{"detail": "Method \"POST\" not allowed."}` |
+| `GET` while the database is stopped (`docker compose stop postgres`) | `503` `{"status": "error", "database": "unavailable"}` |
+| `GET` after `docker compose start postgres` | `200` again |
+
+### Part 2 — API documentation with Swagger
+
+#### What problem it solves
+The Electron frontend, Postman users and future teammates need to know **which endpoints exist, what to send and what comes back**. Writing that by hand gets outdated quickly. Instead, the documentation is **generated from the code**, so it always matches the real API.
+
+Two terms:
+- **OpenAPI schema:** a machine-readable description of the whole API (every URL, method, request and response field), in YAML or JSON. It is a standard format, so many tools understand it (Swagger UI, Postman import, code generators for TypeScript clients).
+- **Swagger UI:** a web page that turns the schema into interactive documentation. You can expand each endpoint and click **"Try it out"** to call it from the browser.
+
+We use **drf-spectacular**, the current standard for DRF. It generates OpenAPI **3** (the older `drf-yasg` only supports OpenAPI 2).
+
+#### What we did
+**1. Installed and pinned** `drf-spectacular==0.30.0` in `requirements/base.txt`, and added `'drf_spectacular'` to `THIRD_PARTY_APPS`.
+
+**2. Settings** (`base.py`):
+```python
+REST_FRAMEWORK = {
+    ...
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',  # who builds the schema
+}
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Hospital Patient Management System API',
+    'DESCRIPTION': 'Multi-tenant hospital management API (USA and India).',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,   # don't list /api/schema/ itself in the docs
+}
+```
+
+**3. Described the health-check response.** drf-spectacular reads serializers to learn the shape of a response. Our view builds its JSON by hand, so there is nothing to read. Two additions fix that:
+- `apps/core/serializers.py` — `HealthCheckSerializer` with the fields `status` and `database`. A **serializer** defines the fields of a JSON object (later, serializers will also validate incoming data and convert models to JSON). Here it is used only for documentation.
+- `@extend_schema(...)` on the view adds a summary, description, the possible responses (`200` and `503`), `auth=[]` (no login needed) and the tag `Health` (the group name in Swagger UI). It does not change how the view runs.
+
+Decorator order matters: `@extend_schema` goes **above** `@api_view`, because it must wrap the finished DRF view.
+
+**4. URLs** (`config/urls.py`), **only when `DEBUG` is on**:
+
+| URL | What it returns |
+|---|---|
+| `/api/schema/` | the raw OpenAPI schema |
+| `/api/docs/` | the Swagger UI page |
+
+#### Security decision: no Swagger in production
+A public Swagger page lists every endpoint and field of the hospital API — a ready-made map for attackers. So the docs URLs are added only `if settings.DEBUG:`. On the laptop (`local.py`, DEBUG on) they work; in production (DEBUG off) they return 404, while the real API keeps working.
+If a staging server needs docs later, the better option is to keep them but restrict them to admin users.
+
+#### Key concepts to remember
+- **Docs from code:** when an endpoint changes, the documentation changes with it. Every new endpoint should get a proper serializer or `@extend_schema` so Swagger stays accurate.
+- **Swagger UI loads its JavaScript/CSS from a CDN** (internet). Fine for local development; an offline setup would add `drf-spectacular-sidecar`.
+- **`406 Not Acceptable`:** `/api/docs/` serves HTML only. A client that asks for JSON only (`Accept: application/json`) gets 406. Browsers ask for HTML, so they get the page.
+
+#### How to verify
+```bash
+cd backend && source .venv/bin/activate
+
+# 1. Validate the schema: fails on any warning (useful later in CI)
+python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yaml
+
+# 2. Open the docs (server running on port 8010)
+#    http://127.0.0.1:8010/api/docs/
+```
+Results when this was done:
+- Schema validation: no errors, no warnings.
+- Swagger UI shows the title, a **Health** section with `GET /api/v1/health/` ("API health check") and the `HealthCheck` schema.
+- With production settings, `/api/docs/` and `/api/schema/` return 404 and `/api/v1/health/` still works.

@@ -3,3 +3,4 @@ Django==5.2.20                 # LTS release: security fixes until April 2028
 djangorestframework==3.18.3    # builds REST APIs on top of Django
 django-environ==0.14.0         # reads settings from environment variables / .env
 psycopg[binary]==3.3.10        # PostgreSQL driver (psycopg 3)
+drf-spectacular==0.30.0        # generates the OpenAPI schema and Swagger UI
