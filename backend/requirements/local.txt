@@ -3,6 +3,7 @@
 
 # --- Code quality ---
 ruff==0.17.8                   # linter (finds mistakes) and formatter (one code style)
+pre-commit==4.7.0              # runs ruff automatically before every git commit
 
 # --- Testing ---
 pytest==9.2.0                  # test runner: finds and runs tests, clear error reports

@@ -1,0 +1,11 @@
+# Checks that run automatically on every `git commit`.
+# One-time setup per clone: pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8                 # keep equal to ruff in backend/requirements/local.txt
+    hooks:
+      - id: ruff-check           # lint: unused imports, undefined names, ...
+        args: [--fix]            # fix what can be fixed automatically
+        files: ^backend/
+      - id: ruff-format          # format: double quotes, spacing
+        files: ^backend/

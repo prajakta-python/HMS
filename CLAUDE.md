@@ -116,8 +116,9 @@ Leave the project so that the next session can continue without any explanation:
 - **Initial research:** `docs/research/chatgpt-research-hms.md`
 - **Build history:** `docs/implementation-log.md` — every completed step with what, why and how to verify. The status table at the top shows the next step.
 - **Stack:** Django 5.2 LTS, Django REST Framework, PostgreSQL 17 (Docker), drf-spectacular (Swagger), django-environ. Later: JWT, Redis, Celery. Backend-first; the frontend is minimal.
+- **Code quality and tests:** ruff (lint + format, double quotes), pytest + pytest-django (tests use `config.settings.test`), pre-commit runs ruff on every commit. Config in `backend/pyproject.toml` and `.pre-commit-config.yaml`. Every new feature comes with tests; `ruff check`, `ruff format --check` and `pytest` must pass before a commit.
 - **Multi-tenancy:** two initial tenants (one USA hospital, one India hospital); the design must support more. Tenant isolation is built in from the start, before patient modules.
-- **Code layout:** settings in `backend/config/settings/` (`base.py`, `local.py`, `production.py`); our apps in `backend/apps/`; secrets in `backend/.env` (never committed, template in `backend/.env.example`).
+- **Code layout:** settings in `backend/config/settings/` (`base.py`, `local.py`, `production.py`, `test.py`); our apps in `backend/apps/`; secrets in `backend/.env` (never committed, template in `backend/.env.example`).
 
 ## Local environment rules
 
