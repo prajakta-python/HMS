@@ -11,13 +11,14 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 4 | Split settings and environment variables | Done |
 | 5 | PostgreSQL in Docker | Done |
 | 6 | Django REST Framework, health-check API and Swagger docs | Done |
-| 7 | Code quality tools and test setup (ruff, pre-commit, pytest) | Next |
+| 7 | Code quality tools and test setup (ruff, pre-commit, pytest) | Done |
+| 8 | Database design for the identity and tenancy tables (ER diagram) | Next |
 
 ### Current state and open items
 *Updated at the end of every session, so the next session knows where to continue.*
 
-- **Branches:** Steps 1–6 are on `main` (Step 6 merged through pull request #1). Step 7 is in progress on `feature/step-7-code-quality`.
-- **Decided for Step 7:** code is formatted with ruff's default **double quotes** (the existing single-quote code is reformatted once, in its own commit).
+- **Branches:** Steps 1–7 are on `main`. Step 7 was built on `feature/step-7-code-quality` (pull request #2); its pre-commit setup and documentation were finished on `feature/step-7-precommit-docs`.
+- **Proposed roadmap, waiting for the developer's approval:** Step 8 database design (identity and tenancy tables: users, tenants, tenant memberships, roles, permissions; SRS phase 2, done on paper before the first `migrate`) → Step 9 custom User model and first `migrate` → Step 10 JWT authentication → Step 11 tenants and memberships → Step 12 tenant isolation (application level, then PostgreSQL Row-Level Security, cross-tenant tests) → Step 13 roles and permissions → hospital and patient modules.
 - **Open decision:** pushing from the VS Code terminal fails with `403 ... denied to omkarmorettpl`, because VS Code supplies another GitHub account. Workaround: `GIT_ASKPASS= git push`. A permanent fix (repo-local credential helper, `cache` recommended) is proposed and waiting for the developer's decision.
 - **Still pending by design:** no `migrate` has been run; it waits for the custom User model.
 
@@ -496,3 +497,99 @@ Results when this was done:
 - Schema validation: no errors, no warnings.
 - Swagger UI shows the title, a **Health** section with `GET /api/v1/health/` ("API health check") and the `HealthCheck` schema.
 - With production settings, `/api/docs/` and `/api/schema/` return 404 and `/api/v1/health/` still works.
+
+---
+
+## Step 7 — Code quality tools and test setup (ruff, pytest, pre-commit)
+
+### Goal
+Check the code automatically instead of by hand: find mistakes, keep one code style, and prove with tests that the API works.
+
+### Why
+- Until now every check was manual (open the browser, look at the answer). With 20 modules nobody re-checks everything after each change.
+- The SRS (section 11) requires automated tests, and **cross-tenant tests are mandatory before release**. The test setup must exist before the tenant and patient modules are built.
+- A typo like `APIlient()` instead of `APIClient()` only shows up when that line runs. A linter finds it without running anything.
+
+### Branches
+Built on `feature/step-7-code-quality` (pull request #2: ruff, pytest, tests). The pre-commit setup and this documentation were added afterwards on `feature/step-7-precommit-docs`.
+
+### What we did
+
+**1. ruff: linter and formatter** (`requirements/local.txt`, `backend/pyproject.toml`)
+
+| Command | Job |
+|---|---|
+| `ruff check .` | **Linter:** reads the code without running it and reports problems (unused imports, undefined names, wrong import order) |
+| `ruff format .` | **Formatter:** rewrites the layout (quotes, spacing) to one fixed style |
+
+`pyproject.toml` is the standard settings file for Python tools. Our ruff settings:
+- `line-length = 100`
+- `extend-exclude = ["**/migrations/*"]`: Django generates migrations, we do not lint them
+- `select = ["E", "W", "F", "I", "B", "UP", "DJ"]`: the rule groups (explained in a comment in the file). `F` (pyflakes) finds the most real bugs; `DJ` has Django-specific checks.
+
+First run: 3 errors, all `F401` (unused import) in the empty template files `startapp` created (`admin.py`, `models.py`, `tests.py`). `ruff check --fix` removed them.
+
+**Decision: double quotes.** ruff's formatter uses double quotes, like Black and most Python projects. The existing single-quote code was reformatted **once, in its own commit** (`f4e731b`), so a reviewer can see at a glance that no logic changed.
+
+**2. Test settings** (`config/settings/test.py`)
+```python
+from .base import *  # noqa: F403
+
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+```
+- Tests do **not** use `local.py`: `DEBUG` stays `False` (from `base.py`), so tests behave like production.
+- Real password hashing is slow on purpose (it makes cracking hard). Tests do not need that, and once tests create users (Step 9 on) a fast hasher keeps them quick. **Never use this hasher outside tests.**
+
+**3. pytest and pytest-django** (`requirements/local.txt`, `[tool.pytest.ini_options]` in `pyproject.toml`)
+- **pytest** finds and runs tests: every function whose name starts with `test_`, in files named `tests.py` or `test_*.py`.
+- **pytest-django** sets up Django for pytest: it loads `config.settings.test` (`DJANGO_SETTINGS_MODULE` in `pyproject.toml`) and creates the test database.
+- **The test database:** pytest-django creates a temporary `test_hms_db`, runs the migrations there, runs the tests and deletes it. The real `hms_db` is never touched (it still has 0 tables), so the "no `migrate` before the custom User model" rule is safe. This works because `hms_user` may create databases (the Docker image makes it a superuser).
+
+**4. Health-check tests** (`apps/core/tests.py`): the manual checks from Step 6, automated.
+
+| Test | Sends | Expects |
+|---|---|---|
+| `..._returns_ok_when_database_is_reachable` | `GET` | `200`, `{"status": "ok", "database": "ok"}` |
+| `..._does_not_require_login` | `GET` without login | not `401`/`403` (protects the `AllowAny` decision) |
+| `..._rejects_post` | `POST` | `405` |
+| `..._returns_503_when_database_is_unavailable` | `GET` with a fake failing database | `503`, `{"status": "error", "database": "unavailable"}` |
+
+**5. pre-commit** (`requirements/local.txt`, `.pre-commit-config.yaml` in the project root)
+- Runs `ruff check --fix` and `ruff format` on the files in `backend/` **every time you run `git commit`**. If ruff finds or fixes something, the commit is stopped.
+- pre-commit downloads its **own** copy of ruff (`rev: v0.17.8`). Keep `rev` equal to the ruff version in `requirements/local.txt`, or the terminal and the commit check may disagree.
+- ruff still reads its rules from `backend/pyproject.toml` (it uses the `pyproject.toml` closest to each file).
+
+### Key concepts to remember
+- **Linter vs formatter:** the linter finds *mistakes*, the formatter fixes *layout*. Neither runs the code.
+- **`assert`** is plain Python: if the condition is false, pytest marks the test as failed and shows both values (for example `assert 403 == 405`).
+- **Fixture** (`@pytest.fixture`): a helper that prepares something a test needs (`api_client`, `health_url`). A test asks for it by naming it as a parameter; pytest runs it and passes the result in.
+- **`APIClient`** (DRF): a fake HTTP client that calls the API inside the test process. No running server is needed.
+- **`reverse("core:health-check")`** looks up a URL by its name, so tests keep working if the path changes.
+- **`@pytest.mark.django_db`**: pytest-django blocks database access by default; this marker allows it for one test. Tests that do not need the database (405, the mocked 503) do not have it.
+- **Mocking** (`unittest.mock.patch`): `patch("apps.core.views.connection")` replaces `connection` *inside views.py* with a fake object, only within the `with` block. `fake_connection.cursor.side_effect = DatabaseError` makes it raise an error, as if PostgreSQL were down. **Patch the name where it is used**, not where it is defined.
+- **A test that never failed proves nothing.** We commented out `@permission_classes([AllowAny])` for a moment: all 4 tests failed. Lesson from that run: without `AllowAny`, a `POST` returns `403`, not `405`, because DRF checks permissions **before** it checks the HTTP method.
+- **Git hooks:** scripts in `.git/hooks/` that Git runs at certain moments. `.git/` is never pushed, so **every clone must run `pre-commit install` once**.
+- **Exit codes:** `pytest` returns 0 = all passed, 1 = a test failed, 5 = no tests found.
+
+### How to verify
+```bash
+cd backend && source .venv/bin/activate
+pip install -r requirements/local.txt
+
+ruff check .                   # All checks passed!
+ruff format --check .          # ... files already formatted
+pytest -v                      # 4 passed
+
+cd .. && pre-commit install    # once per clone
+pre-commit run --all-files     # ruff check: Passed, ruff format: Passed
+```
+
+Test that pre-commit blocks bad code (do not keep this change):
+```bash
+sed -i '1i import os' backend/apps/core/views.py          # unused import
+git add backend/apps/core/views.py && git commit -m "test"
+# -> ruff check ... Failed, "1 fixed": the commit is NOT made, ruff removed the import
+git restore --staged --worktree backend/apps/core/views.py
+```
+
+Results when this step was done: ruff passed, 4 tests passed in about 0.4 s, `hms_db` still had 0 tables, and the test commit above was blocked (`git log` unchanged).

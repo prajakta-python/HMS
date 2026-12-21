@@ -18,15 +18,17 @@ backend/              Django project (API)
   apps/                 our Django apps (business code)
     core/                 shared code: health check, base utilities
   config/               project configuration
-    settings/             base.py, local.py, production.py
+    settings/             base.py, local.py, production.py, test.py
     urls.py               root URLs (/admin/, /api/v1/, /api/docs/)
   requirements/         base.txt, local.txt, production.txt
+  pyproject.toml        settings for ruff and pytest
   .env.example          template for backend/.env (secrets, database)
 docs/                 Requirements and design documents
   srs/                  Software Requirements Specification (v2.1)
   research/             Initial research notes
   implementation-log.md How and why each step was built
 docker-compose.yml    Local services (PostgreSQL)
+.pre-commit-config.yaml  Checks that run on every git commit (ruff)
 ```
 
 ## Documentation
@@ -56,6 +58,10 @@ docker compose ps             # wait for "healthy"
 # 4. Check that Django can reach the database
 cd backend
 python manage.py check --database default
+
+# 5. Turn on the automatic checks before every commit (once per clone)
+cd ..
+pre-commit install
 ```
 
 Do not run `migrate` yet: the custom user model must be created before the first migration.
@@ -93,6 +99,22 @@ Validate the schema:
 cd backend && python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yaml
 ```
 
+## Code quality and tests
+
+```bash
+cd backend && source .venv/bin/activate
+
+ruff check .             # linter: finds mistakes (add --fix to fix them automatically)
+ruff format .            # formatter: rewrites the code layout (double quotes, spacing)
+pytest                   # runs all tests (-v lists every test)
+
+cd .. && pre-commit run --all-files   # the same checks that run on every commit
+```
+
+- Settings for ruff and pytest are in `backend/pyproject.toml`. Tests use `config.settings.test`.
+- Tests run against a temporary `test_hms_db` that pytest creates and deletes; your `hms_db` is not touched. The database container must be running.
+- After `pre-commit install`, every `git commit` runs ruff first. If ruff finds or fixes something, the commit stops: look at the change, `git add` the files again and commit again.
+
 ## Everyday commands
 
 | Task | Command (from project root) |
@@ -103,6 +125,8 @@ cd backend && python manage.py spectacular --validate --fail-on-warn --file /tmp
 | SQL console | `docker compose exec postgres psql -U hms_user -d hms_db` |
 | Activate Python environment | `source backend/.venv/bin/activate` |
 | Run the API | `cd backend && python manage.py runserver 127.0.0.1:8010` |
+| Run the tests | `cd backend && pytest` |
+| Lint and format | `cd backend && ruff check . && ruff format .` |
 
 ## Git workflow and pushing to GitHub
 
