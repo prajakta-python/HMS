@@ -12,13 +12,19 @@ Read it top to bottom to understand how the project grew. Each step ends with it
 | 5 | PostgreSQL in Docker | Done |
 | 6 | Django REST Framework, health-check API and Swagger docs | Done |
 | 7 | Code quality tools and test setup (ruff, pre-commit, pytest) | Done |
-| 8 | Database design for the identity and tenancy tables (ER diagram) | Next |
+| 8 | Database design for the identity and tenancy tables (ER diagram) | Done |
+| 9 | Custom User model (`apps.accounts`, `BaseModel`) and first `migrate` | Next |
+| 10 | Tenants and memberships (`apps.tenants`) | |
+| 11 | Login with JWT and login history | |
+| 12 | Tenant isolation (tenant-scoped queries, Row-Level Security, cross-tenant tests) | |
+| 13 | Roles and permissions (`apps.rbac`) | |
 
 ### Current state and open items
 *Updated at the end of every session, so the next session knows where to continue.*
 
-- **Branches:** Steps 1–7 are on `main`. Step 7 was built on `feature/step-7-code-quality` (pull request #2); its pre-commit setup and documentation were finished on `feature/step-7-precommit-docs`.
-- **Proposed roadmap, waiting for the developer's approval:** Step 8 database design (identity and tenancy tables: users, tenants, tenant memberships, roles, permissions; SRS phase 2, done on paper before the first `migrate`) → Step 9 custom User model and first `migrate` → Step 10 JWT authentication → Step 11 tenants and memberships → Step 12 tenant isolation (application level, then PostgreSQL Row-Level Security, cross-tenant tests) → Step 13 roles and permissions → hospital and patient modules.
+- **Branches:** Steps 1–7 are on `main`. Step 8 was built on `feature/step-8-database-design` (not merged yet).
+- **Roadmap approved (Step 8 session, 2026-12-21):** Steps 9–13 as in the table above, then the hospital and patient modules. Tenants (Step 10) now come **before** login (Step 11), because login happens into a tenant (see Step 8).
+- **The database design is the plan for Steps 9–13:** [docs/design/database-design.md](design/database-design.md). Each step builds the tables listed in its section 11.
 - **Open decision:** pushing from the VS Code terminal fails with `403 ... denied to omkarmorettpl`, because VS Code supplies another GitHub account. Workaround: `GIT_ASKPASS= git push`. A permanent fix (repo-local credential helper, `cache` recommended) is proposed and waiting for the developer's decision.
 - **Still pending by design:** no `migrate` has been run; it waits for the custom User model.
 
@@ -593,3 +599,25 @@ git restore --staged --worktree backend/apps/core/views.py
 ```
 
 Results when this step was done: ruff passed, 4 tests passed in about 0.4 s, `hms_db` still had 0 tables, and the test commit above was blocked (`git log` unchanged).
+
+---
+
+## Step 8 — Database design for the platform, tenancy and identity tables
+
+### Goal
+Design the 13 tables that everything else depends on (SRS section 8) **on paper, before any code**. Some choices are expensive to change once tables hold data, such as the `id` type and how users connect to hospitals.
+
+**The design:** [docs/design/database-design.md](design/database-design.md). It contains a story with all roles, the fields of every table, the decisions and the build order.
+
+### Branch
+`feature/step-8-database-design`. Documentation only; no code.
+
+### Main decisions
+- UUID IDs; one global `users` table; access to a hospital only through `tenant_memberships`.
+- Each hospital gets its own copy of the 9 roles *(developer)*.
+- `regions` = USA and India servers *(developer)*.
+- `login_history` is kept per hospital *(developer)*.
+- Build order changed: hospitals (Step 10) before login (Step 11).
+
+### How to verify
+Open the design on GitHub (the diagram is drawn there). Check that the story in section 2 matches how the hospital should work, and that all 13 SRS tables are in section 3.

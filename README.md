@@ -26,6 +26,7 @@ backend/              Django project (API)
 docs/                 Requirements and design documents
   srs/                  Software Requirements Specification (v2.1)
   research/             Initial research notes
+  design/               Database design (tables, relationships, ER diagram)
   implementation-log.md How and why each step was built
 docker-compose.yml    Local services (PostgreSQL)
 .pre-commit-config.yaml  Checks that run on every git commit (ruff)
@@ -35,6 +36,7 @@ docker-compose.yml    Local services (PostgreSQL)
 
 - [SRS v2.1](docs/srs/Hospital_Patient_Management_System_SRS_v2.1.pdf)
 - [Implementation log](docs/implementation-log.md): every build step with its reasons and how to verify it
+- [Database design](docs/design/database-design.md): platform, tenancy and identity tables, with a simple explanation and an ER diagram
 
 ## Local setup
 
